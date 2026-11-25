@@ -1,0 +1,17 @@
+meta:
+  environment: dotnet
+  version: "6.0"
+
+build:
+  image: mcr.microsoft.com/dotnet/sdk:6.0
+  command: |
+    dotnet restore
+    dotnet publish -c Release -o /app/publish
+
+run:
+  image: mcr.microsoft.com/dotnet/aspnet:6.0
+  command: dotnet /app/publish/SalaryService.dll
+  ports:
+    - containerPort: 80
+  persistenceMount: /data
+  containerPort: 80
