@@ -6,9 +6,12 @@ meta:
 
 build:
   image: mcr.microsoft.com/dotnet/sdk:6.0
+  command: |
+    dotnet restore SalaryService/SalaryService.csproj
+    dotnet publish SalaryService/SalaryService.csproj -c Release -o /app/publish
 
 run:
   image: mcr.microsoft.com/dotnet/aspnet:6.0
-  buildFileName: bin/publish/SalaryService
+  command: dotnet /app/publish/SalaryService.dll
   persistenceMount: /data
   containerPort: 80
