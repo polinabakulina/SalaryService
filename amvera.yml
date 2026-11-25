@@ -1,6 +1,8 @@
 meta:
-  environment: dotnet
-  version: "6.0"
+  environment: csharp
+  toolchain:
+    name: dotnet
+    version: 6.0
 
 build:
   image: mcr.microsoft.com/dotnet/sdk:6.0
@@ -11,7 +13,5 @@ build:
 run:
   image: mcr.microsoft.com/dotnet/aspnet:6.0
   command: dotnet /app/publish/SalaryService.dll
-  ports:
-    - containerPort: 80
   persistenceMount: /data
   containerPort: 80
