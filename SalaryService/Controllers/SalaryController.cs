@@ -1,6 +1,8 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿
+using Microsoft.AspNetCore.Mvc;
 using SalaryService.Models;
 using SalaryService.Services;
+using SalaryService.Services.Tax;
 
 namespace SalaryService.Controllers
 {
@@ -8,35 +10,69 @@ namespace SalaryService.Controllers
     [Route("api/[controller]")]
     public class SalaryController : ControllerBase
     {
-        private readonly SalaryCalculator _calculator = new SalaryCalculator();
+        private readonly SalaryCalculator _calculator;
+        private readonly TaxRulesService _taxRulesService;
 
-        // Временное хранилище для GET-запроса (вместо БД)
-        private static List<SalaryResponse> _history = new List<SalaryResponse>();
+        private static readonly List<SalaryResponse> _history = new();
 
-        // GET: api/salary/history
+        public SalaryController(
+            SalaryCalculator calculator,
+            TaxRulesService taxRulesService)
+        {
+            _calculator = calculator;
+            _taxRulesService = taxRulesService;
+        }
+
         [HttpGet("history")]
         public ActionResult<IEnumerable<SalaryResponse>> GetHistory()
         {
             return Ok(_history);
         }
 
-        // POST: api/salary/calculate
-        [HttpPost("calculate")]
-        public ActionResult<SalaryResponse> Calculate([FromBody] SalaryRequest request)
+        // Получение налоговых ставок из внешнего справочника.
+        [HttpGet("tax-rates")]
+        public async Task<IActionResult> GetTaxRates(
+            [FromQuery] int year = 2026)
         {
-            // 1. Премия
-            decimal bonus = _calculator.CalculateBonus(request.BaseSalary, request.KpiScore, request.ExperienceCoef, request.DepartmentCoef);
+            var rules = await _taxRulesService.GetTaxRulesAsync(year);
 
-            // 2. Доход до налога
+            var incomeTax = rules.Sections.First(
+                section => section.Id == "income-tax");
+
+            return Ok(new
+            {
+                Year = year,
+                Source = "CalcBloc",
+                Attribution = "Data by CalcBloc (calcbloc.com)",
+                Rates = incomeTax.Rows
+            });
+        }
+
+        [HttpPost("calculate")]
+        public async Task<ActionResult<SalaryResponse>> Calculate(
+            [FromBody] SalaryRequest request)
+        {
+            // Получаем актуальную шкалу НДФЛ из CalcBloc.
+            var rules = await _taxRulesService.GetTaxRulesAsync(2026);
+
+            var incomeTax = rules.Sections.First(
+                section => section.Id == "income-tax");
+
+            decimal bonus = _calculator.CalculateBonus(
+                request.BaseSalary,
+                request.KpiScore,
+                request.ExperienceCoef,
+                request.DepartmentCoef);
+
             decimal gross = request.BaseSalary + bonus;
 
-            // 3. НДФЛ
-            decimal ndfl = _calculator.CalculateNdfl(gross, request.Children, request.CumulativeIncome);
+            decimal ndfl = _calculator.CalculateNdfl(
+                gross,
+                request.CumulativeIncome,
+                incomeTax.Rows);
 
-            // 4. На руки
             decimal net = gross - ndfl;
 
-            // 5. Накопленный доход
             decimal cumulative = request.CumulativeIncome + gross;
 
             var response = new SalaryResponse
@@ -46,10 +82,11 @@ namespace SalaryService.Controllers
                 Ndfl = ndfl,
                 Net = Math.Round(net, 2),
                 Cumulative = Math.Round(cumulative, 2),
-                Reason = request.Children > 0 ? "Применен вычет на детей" : "Вычет не применен"
+                Reason = "НДФЛ рассчитан по ставкам CalcBloc. Детские вычеты не применялись."
             };
 
             _history.Add(response);
+
             return Ok(response);
         }
     }
