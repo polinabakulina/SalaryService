@@ -23,13 +23,27 @@ namespace SalaryService.Controllers
             _taxRulesService = taxRulesService;
         }
 
+        // Получение всей истории расчётов
         [HttpGet("history")]
         public ActionResult<IEnumerable<SalaryResponse>> GetHistory()
         {
             return Ok(_history);
         }
 
-        // Получение налоговых ставок из внешнего справочника.
+        // Получение истории расчётов конкретного сотрудника
+        [HttpGet("history/{employeeId}")]
+        public ActionResult<IEnumerable<SalaryResponse>> GetEmployeeHistory(
+            int employeeId)
+        {
+            var employeeHistory = _history
+                .Where(x => x.EmployeeId == employeeId)
+                .OrderBy(x => x.Month)
+                .ToList();
+
+            return Ok(employeeHistory);
+        }
+
+        // Получение налоговых ставок из внешнего справочника
         [HttpGet("tax-rates")]
         public async Task<IActionResult> GetTaxRates(
             [FromQuery] int year = 2026)
@@ -48,43 +62,55 @@ namespace SalaryService.Controllers
             });
         }
 
+        // Расчёт заработной платы
         [HttpPost("calculate")]
         public async Task<ActionResult<SalaryResponse>> Calculate(
             [FromBody] SalaryRequest request)
         {
-            // Получаем актуальную шкалу НДФЛ из CalcBloc.
+            // Получаем актуальную шкалу НДФЛ
             var rules = await _taxRulesService.GetTaxRulesAsync(2026);
 
             var incomeTax = rules.Sections.First(
                 section => section.Id == "income-tax");
 
+            // Расчёт премии
             decimal bonus = _calculator.CalculateBonus(
                 request.BaseSalary,
                 request.KpiScore,
                 request.ExperienceCoef,
                 request.DepartmentCoef);
 
+            // Общая сумма начислений
             decimal gross = request.BaseSalary + bonus;
 
+            // Расчёт НДФЛ
             decimal ndfl = _calculator.CalculateNdfl(
                 gross,
                 request.CumulativeIncome,
                 incomeTax.Rows);
 
+            // Сумма к выплате
             decimal net = gross - ndfl;
 
+            // Накопленный доход
             decimal cumulative = request.CumulativeIncome + gross;
 
+            // Формирование результата
             var response = new SalaryResponse
             {
+                EmployeeId = request.EmployeeId,
+                Month = request.Month,
+
                 Bonus = Math.Round(bonus, 2),
                 Gross = Math.Round(gross, 2),
                 Ndfl = ndfl,
                 Net = Math.Round(net, 2),
                 Cumulative = Math.Round(cumulative, 2),
+
                 Reason = "НДФЛ рассчитан по ставкам CalcBloc. Детские вычеты не применялись."
             };
 
+            // Сохранение результата в истории
             _history.Add(response);
 
             return Ok(response);
